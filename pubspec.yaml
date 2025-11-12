@@ -35,7 +35,7 @@ dependencies:
   
   # Versi geolocator telah di-upgrade
   geolocator: ^14.0.2 
-  permission_handler: ^10.4.0
+  permission_handler: ^11.3.0
   geocoding: ^4.0.0
 
 dev_dependencies:

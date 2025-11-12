@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:geolocator/geolocator.dart';
-import 'package:geocoding/geocoding.dart'; // 👈 1. Import paket geocoding
+import 'package:geocoding/geocoding.dart'; // 1. Import paket geocoding
 
 void main() {
   runApp(MyApp());
 }
 
 class MyApp extends StatelessWidget {
-// ... kode MyApp tidak diubah ...
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -32,7 +31,12 @@ class _MyHomePageState extends State<MyHomePage> {
   Position? _currentPosition;
   String? _errorMessage;
   StreamSubscription<Position>? _positionStream;
-  String? _currentAddress; // 👈 2. Buat variabel String? currentAddress;
+  String? _currentAddress;
+  String? _distanceToPNB; // ✅ 1. Tambahkan variabel jarak
+
+  // Koordinat titik tetap (misalnya PNB)
+  final double _pnbLatitude = -8.7994; // ganti sesuai koordinat PNB atau lokasi target
+  final double _pnbLongitude = 115.1767;
 
   @override
   void dispose() {
@@ -40,27 +44,21 @@ class _MyHomePageState extends State<MyHomePage> {
     super.dispose();
   }
 
-  // 👈 3. Buat fungsi baru getAddressFromLatLng(Position position).
   Future<void> _getAddressFromLatLng(Position position) async {
     try {
       List<Placemark> placemarks = await placemarkFromCoordinates(
         position.latitude,
         position.longitude,
-        // Gunakan bahasa Indonesia jika diinginkan, namun tidak semua API mendukung.
-        // localeIdentifier: "id_ID" 
       );
 
       Placemark place = placemarks.first;
-      
-      // Ambil detail alamat yang diminta (nama jalan, kota, dll)
-      String address = 
-        '${place.street}, ${place.subLocality}, ${place.locality}, ${place.postalCode}, ${place.country}';
+      String address =
+          '${place.street}, ${place.subLocality}, ${place.locality}, ${place.postalCode}, ${place.country}';
 
       setState(() {
         _currentAddress = address;
       });
     } catch (e) {
-      // Tangani jika geocoding gagal (misal: tidak ada koneksi internet)
       setState(() {
         _currentAddress = "Alamat tidak dapat ditemukan.";
       });
@@ -68,26 +66,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
-
   Future<Position> _getPermissionAndLocation() async {
-// ... kode _getPermissionAndLocation tidak diubah ...
     bool serviceEnabled;
     LocationPermission permission;
 
-    // 1. Cek apakah layanan lokasi (GPS) di perangkat aktif
     serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
-      // Jika tidak aktif, kirim error
       return Future.error('Layanan lokasi tidak aktif. Harap aktifkan GPS.');
     }
 
-    // 2. Cek izin lokasi dari aplikasi
     permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
-      // Jika ditolak, minta izin
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied) {
-        // Jika tetap ditolak, kirim error
         return Future.error('Izin lokasi ditolak.');
       }
     }
@@ -103,12 +94,6 @@ class _MyHomePageState extends State<MyHomePage> {
     );
   }
 
-  // --- FUNGSI AKSI (TOMBOL) ---
-
-  /**
-   * Aksi untuk tombol 'Dapatkan Lokasi Sekarang'.
-   * Mengambil lokasi satu kali saja.
-   */
   void _handleGetLocation() async {
     try {
       Position position = await _getPermissionAndLocation();
@@ -116,12 +101,22 @@ class _MyHomePageState extends State<MyHomePage> {
         _currentPosition = position;
         _errorMessage = null;
       });
-      
-      // 👈 4a. Panggil fungsi getAddressFromLatLng( currentPosition!) di dalam getLocation
+
       if (_currentPosition != null) {
         await _getAddressFromLatLng(_currentPosition!);
       }
 
+      // ✅ Hitung jarak ke titik PNB saat get location ditekan
+      double distanceInMeters = Geolocator.distanceBetween(
+        _pnbLatitude,
+        _pnbLongitude,
+        position.latitude,
+        position.longitude,
+      );
+
+      setState(() {
+        _distanceToPNB = distanceInMeters.toStringAsFixed(2) + " meter";
+      });
     } catch (e) {
       setState(() {
         _errorMessage = e.toString();
@@ -132,7 +127,8 @@ class _MyHomePageState extends State<MyHomePage> {
 
   void _handleStartTracking() {
     _positionStream?.cancel();
-    _currentAddress = null; // Opsional: reset alamat saat mulai tracking
+    _currentAddress = null;
+    _distanceToPNB = null;
 
     final LocationSettings locationSettings = LocationSettings(
       accuracy: LocationAccuracy.high,
@@ -141,18 +137,27 @@ class _MyHomePageState extends State<MyHomePage> {
 
     try {
       _positionStream =
-          Geolocator.getPositionStream(
-            locationSettings: locationSettings,
-          ).listen((Position position) {
-            setState(() {
-              _currentPosition = position;
-              _errorMessage = null;
-            });
-            
-            // 👈 4b. Panggil fungsi getAddressFromLatLng( currentPosition!) di dalam startTracking
-            _getAddressFromLatLng(position);
+          Geolocator.getPositionStream(locationSettings: locationSettings)
+              .listen((Position position) {
+        setState(() {
+          _currentPosition = position;
+          _errorMessage = null;
+        });
 
-          });
+        _getAddressFromLatLng(position);
+
+        // ✅ 2–3. Hitung jarak ke PNB secara real-time
+        double distanceInMeters = Geolocator.distanceBetween(
+          _pnbLatitude,
+          _pnbLongitude,
+          position.latitude,
+          position.longitude,
+        );
+
+        setState(() {
+          _distanceToPNB = distanceInMeters.toStringAsFixed(2) + " meter";
+        });
+      });
     } catch (e) {
       setState(() {
         _errorMessage = e.toString();
@@ -193,7 +198,6 @@ class _MyHomePageState extends State<MyHomePage> {
                           style: TextStyle(color: Colors.red, fontSize: 16),
                           textAlign: TextAlign.center,
                         ),
-
                       SizedBox(height: 16),
 
                       if (_currentPosition != null)
@@ -205,8 +209,7 @@ class _MyHomePageState extends State<MyHomePage> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                      
-                      // 👈 5. Tampilkan currentAddress di UI Anda, di bawah Lat/Lng.
+
                       if (_currentAddress != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 8.0),
@@ -216,12 +219,27 @@ class _MyHomePageState extends State<MyHomePage> {
                             style: TextStyle(fontSize: 16),
                           ),
                         ),
+
+                      // ✅ 4. Tampilkan jarak real-time ke titik PNB
+                      if (_distanceToPNB != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8.0),
+                          child: Text(
+                            "Jarak ke PNB: $_distanceToPNB",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: Colors.deepPurple,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
 
                 SizedBox(height: 32),
-// ... Kode Tombol tidak diubah ...
+
                 ElevatedButton.icon(
                   icon: Icon(Icons.location_searching),
                   label: Text('Dapatkan Lokasi Sekarang'),
@@ -231,6 +249,7 @@ class _MyHomePageState extends State<MyHomePage> {
                   ),
                 ),
                 SizedBox(height: 16),
+
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
